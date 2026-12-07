@@ -5,17 +5,17 @@ import { CaseStudy } from "@/components/site/CaseStudy";
 export const Route = createFileRoute("/projects/ads-manager")({
   head: () => ({
     meta: [
-      { title: "Ads Manager — Case Study | Sachin Meshram" },
+      { title: "Ads Manager & Meta Ads Engine — Case Study | Sachin Meshram" },
       {
         name: "description",
         content:
-          "An advertising analytics platform with one-click campaign launch, real-time dashboards and server-side conversion tracking through the Meta Conversions API.",
+          "From campaign dashboard to full Meta Ads Engine — NestJS microservice with 5 custom CAPI events, BullMQ queues, Transactional Outbox, RTO risk scoring, and PAUSED-first campaign publishing. Live on AWS Singapore.",
       },
-      { property: "og:title", content: "Ads Manager — Case Study | Sachin Meshram" },
+      { property: "og:title", content: "Ads Manager & Meta Ads Engine — Case Study | Sachin Meshram" },
       {
         property: "og:description",
         content:
-          "Launch campaigns in one click, measure what actually converted — background processing and server-side conversion events.",
+          "5 custom CAPI events, BullMQ 6 queues, KMS encryption, RTO risk scoring, Transactional Outbox — profit-aware Meta advertising in production.",
       },
       { property: "og:url", content: "/projects/ads-manager" },
       { property: "og:type", content: "article" },

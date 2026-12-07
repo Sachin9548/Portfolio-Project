@@ -413,161 +413,156 @@ export const featuredProjects: FeaturedProject[] = [
   {
     id: "ads-manager",
     slug: "/projects/ads-manager",
-    name: "Ads Manager",
-    kind: "Advertising Analytics Platform",
-    tagline: "Launch campaigns in one click, measure what actually converted.",
+    name: "Ads Manager & Meta Ads Engine",
+    kind: "Advertising Analytics + CAPI Signal Platform",
+    tagline: "From campaign launch to profit-aware conversion signals — server-side, at scale.",
     positioning:
-      "A platform for launching and monitoring advertising campaigns, with integrated performance dashboards and server-side conversion tracking through the Meta Conversions API.",
+      "Started as a campaign management dashboard, evolved into a full Meta Ads Engine — a separate NestJS microservice handling 5 custom CAPI events, RTO risk scoring, BullMQ queue processing, KMS-encrypted token management, and profit-aware campaign optimization. Live in production on AWS Singapore.",
     accent: "violet",
-    links: [{ label: "Visit product", url: "https://ads.profitfirstanalytics.com/" }],
+    links: [
+      { label: "Ads Manager", url: "https://ads.profitfirstanalytics.com/" },
+      { label: "Ads Engine API", url: "https://ads-api.profitfirstanalytics.com" },
+    ],
     media: {
       alt: "Ads Manager — advertising analytics platform",
-      caption: "Ads Manager — campaign management and performance dashboard.",
+      caption: "Ads Manager — campaign management and Meta Ads Engine dashboard.",
       src: "/ads-manager.png",
     },
     context:
-      "Advertising teams juggle campaign configuration, launch and performance analysis across separate tools — and browser-based conversion tracking keeps losing sight of what actually converted.",
+      "Advertising teams needed one place to launch, monitor, and optimize Meta campaigns — with conversion tracking that doesn't depend on browser pixels, and profit-aware signals that reflect real business outcomes, not just reported purchases.",
     problem:
-      "Business users needed one place to launch and monitor campaigns, and conversion measurement that doesn't depend entirely on browser-side tracking being allowed to run.",
+      "Browser-based conversion tracking under-reports real conversions. Standard purchase events don't distinguish COD confirmations from RTO-prone orders. Campaign launches are error-prone multi-step processes. And there was no way to feed real net profit data back into Meta's optimization algorithm.",
     myRole:
-      "I built the dashboard experience, the distributed background processing behind campaign workflows, and the server-side conversion tracking integration.",
+      "I built the original Ads Manager dashboard and then architected and developed the full Meta Ads Engine — a separate NestJS microservice deployed on EC2 (Singapore) with its own PostgreSQL database, Redis/BullMQ queue system, and KMS-encrypted token management.",
     contributions: [
-      "Implemented Meta Marketing API integrations covering campaign creation, editing, publishing, ad set configuration, budget management, creative management, performance reporting, and advertising analytics — campaigns managed directly from the dashboard.",
-      "Built a Meta Conversions API (CAPI) engine for server-side conversion tracking: server-side event collection, click ID capture, customer identity matching, event deduplication with unique event identifiers, Event Match Quality considerations, conversion-event validation, and seven-day event-window handling.",
-      "Integrated Shopify webhooks and shipping information to distinguish qualified purchases from potentially fake or RTO-prone orders, improving the quality of conversion signals sent to Meta.",
-      "Developed profit and margin analytics workflows covering product costs, shipping costs, platform fees, packaging expenses, breakeven ROAS, breakeven CPA, and expected profit.",
-      "Implemented campaign automation and safety workflows: pre-publish validation, budget allocation checks, creative similarity checks, UTM mapping, ad-level tracking, API rate-limit handling, and error handling through background processing.",
+      "Architected a separate NestJS + TypeScript microservice (profitfirst-meta-ads-engine) deployed on EC2 t4g.medium (Singapore) behind Nginx + Let's Encrypt SSL — completely isolated from the main Profit First backend.",
+      "Built 5 custom Meta CAPI events: QualifiedPurchase, PrepaidPurchase, OrderDelivered, OrderRTO, OrderCancelled — with SHA-256 PII hashing, event deduplication via unique event_id, and automatic dead-marking for events older than 6 days (Meta's 7-day cutoff).",
+      "Designed a PostgreSQL schema with monthly partitioned tables (capi_events, order_signals) and Row-Level Security (brand_id isolation) — using Prisma ORM + PgBouncer for connection pooling on a db.t4g.micro RDS instance.",
+      "Built a BullMQ queue system with 6 isolated queues (webhooks-ingest, events-decide, capi-send, audience-sync, meta-publish, insights-pull) — per-brand concurrency limits so a sale-day spike from one brand can't block others.",
+      "Implemented RTO Risk Scoring (v1) — scoring orders by pincode, customer history, payment mode, and order value band to calculate expected_profit = max(1, P_deliv × (1 − r) − L_rto × r) before sending signals to Meta.",
+      "Built a 6-step atomic campaign launcher: all campaigns created PAUSED first, verified step-by-step with rollback on failure, then switched ACTIVE — with pre-publish guards blocking launch on unhealthy Meta token, missing CAPI flow, or missing exclusion audiences.",
+      "Implemented KMS envelope encryption for Meta/Shopify access tokens and HMAC-SHA256 + timing-safe verification for all Shopify webhooks — tokens never exposed to frontend responses via Prisma select projections.",
+      "Built a Transactional Outbox pattern for CAPI events — events written to DB atomically with order state, then picked up by BullMQ workers with exponential backoff (1s→1h) and a dead-letter queue for failed events.",
+      "Integrated a Redis Token Bucket rate limiter to stay under Meta's CAPI rate limits — with Grafana alerts at 75% capacity and real-time SSE stream to the ProfitFirst frontend via Redis Pub/Sub.",
+      "Implemented Meta Marketing API integrations: campaign creation, ad set configuration, budget management, creative management, performance reporting, and profit-aware POAS/Real ROAS analytics.",
     ],
     architectures: [
       {
-        title: "Ad campaign lifecycle",
-        description: "From a business user's configuration to live performance data.",
+        title: "CAPI Signal Engine — order to Meta event",
+        description: "How a Shopify order becomes a qualified, profit-aware conversion signal sent to Meta.",
+        stages: [
+          {
+            label: "Shopify Webhook / Web Pixel",
+            sub: "orders/create · fbclid · _fbc · _fbp",
+            icon: "webhook",
+            detail: "Shopify webhooks (orders/create, orders/updated) and Web Pixel data (fbclid, _fbc, _fbp) arrive at ads-api.profitfirstanalytics.com — HMAC-SHA256 verified before any processing.",
+          },
+          {
+            label: "webhooks-ingest Queue",
+            icon: "queue",
+            detail: "Verified events are immediately queued in BullMQ webhooks-ingest queue — webhook handler returns 200 fast, no synchronous processing.",
+          },
+          {
+            label: "Event Decision Engine",
+            sub: "signals module",
+            icon: "worker",
+            detail: "Worker reads order data, joins COGS from DynamoDB, calculates RTO risk score, and applies COD confirmation rules — decides which CAPI event to fire and what value to send.",
+          },
+          {
+            label: "RTO Risk Scoring",
+            icon: "validate",
+            detail: "Scores the order by pincode history, customer flags, payment mode, and order value band. Calculates expected_profit = max(1, P_deliv × (1 − r) − L_rto × r) — never sends ≤₹0 value to Meta.",
+          },
+          {
+            label: "Transactional Outbox",
+            sub: "capi_events table",
+            icon: "db",
+            detail: "CAPI event written atomically to PostgreSQL outbox with status=pending. If worker crashes here, the event is never lost — it stays pending until picked up.",
+          },
+          {
+            label: "capi-send Queue",
+            sub: "BullMQ + exponential backoff",
+            icon: "queue",
+            detail: "BullMQ picks up pending outbox events. Redis Token Bucket rate limiter enforces Meta's API limits. Exponential backoff (1s→1h) on failures. Events >6 days old auto-marked dead.",
+          },
+          {
+            label: "Meta Conversions API",
+            sub: "SHA-256 hashed PII",
+            icon: "api",
+            detail: "Validated event sent to Meta with SHA-256 hashed customer PII, deduplicated via unique event_id — QualifiedPurchase, PrepaidPurchase, OrderDelivered, OrderRTO, or OrderCancelled.",
+          },
+          {
+            label: "Real-time SSE Dashboard",
+            sub: "Redis Pub/Sub → SSE",
+            icon: "dashboard",
+            detail: "Event status updates published to Redis channel, consumed by SSE endpoint, streamed live to ProfitFirst frontend — zero polling needed.",
+          },
+        ],
+      },
+      {
+        title: "6-Step Atomic Campaign Launcher",
+        description: "Campaigns are created PAUSED, verified step-by-step, then activated — with full rollback on failure.",
         stages: [
           {
             label: "Business User",
             icon: "user",
-            detail:
-              "A business user — not necessarily an ads specialist — decides a campaign is needed.",
+            detail: "Business owner selects a goal template (Higher Real ROAS, Max Net Profit, Max Prepaid Orders, Max Delivery Rate) and configures audience and budget.",
           },
           {
-            label: "Campaign Configuration",
-            icon: "config",
-            detail:
-              "Audience, budget, creative and objectives are configured in the dashboard.",
+            label: "Pre-publish Guards",
+            icon: "validate",
+            detail: "Blocks launch if: Meta token unhealthy, no 24h CAPI flow detected, exclusion audiences missing, or creative specs invalid. Zero failed launches reach Meta.",
           },
           {
-            label: "Ad Launch Workflow",
+            label: "Create Campaign (PAUSED)",
             icon: "process",
-            detail:
-              "One click kicks off a launch workflow instead of a manual sequence across ad platforms.",
+            detail: "Campaign, ad sets, and ads created in PAUSED state via Meta Marketing API — nothing goes live yet.",
           },
           {
-            label: "Background Processing",
-            icon: "worker",
-            detail:
-              "Distributed background workers execute the launch steps reliably and monitor progress.",
+            label: "Step-by-step Verification",
+            icon: "validate",
+            detail: "Each entity (campaign → ad set → ad → creative) verified after creation. Any failure triggers full rollback — all created entities deleted from Meta.",
           },
           {
-            label: "Meta Ads API",
-            icon: "cloud",
-            detail:
-              "The workflow creates and manages campaigns through Meta's advertising API.",
+            label: "Switch ACTIVE",
+            icon: "event",
+            detail: "Only after all steps verified successfully does the campaign switch to ACTIVE — atomic, no partial live states.",
           },
           {
-            label: "Performance Data",
-            icon: "collect",
-            detail:
-              "Campaign performance is collected continuously as it accrues.",
-          },
-          {
-            label: "Analytics Dashboard",
+            label: "Real-time Progress via SSE",
             icon: "dashboard",
-            detail:
-              "Real-time dashboards surface performance without leaving the platform.",
+            detail: "Each launch step streamed live to the frontend via Server-Sent Events — business owner sees exact progress without polling.",
           },
         ],
       },
       {
-        title: "Meta Conversions API (CAPI)",
-        description:
-          "Server-side conversion events, independent of browser-based tracking.",
+        title: "Meta Conversions API (CAPI) — original v1",
+        description: "Server-side conversion events, independent of browser-based tracking.",
         stages: [
           {
             label: "Storefront Event",
             icon: "event",
-            detail:
-              "A shopper action happens on the storefront — a view, an add-to-cart, a purchase.",
+            detail: "A shopper action happens on the storefront — a view, an add-to-cart, a purchase.",
           },
           {
             label: "Server-side Event Collection",
             icon: "collect",
-            detail:
-              "The event is captured on the server, independent of browser-based tracking restrictions.",
+            detail: "The event is captured on the server, independent of browser-based tracking restrictions.",
           },
           {
             label: "Event Validation",
             icon: "validate",
-            detail:
-              "Events are validated before being forwarded, so the ad platform receives clean signals.",
+            detail: "Events are validated before being forwarded, so the ad platform receives clean signals.",
           },
           {
             label: "Meta Conversions API",
             icon: "api",
-            detail:
-              "Validated events are sent to Meta server-to-server, alongside — not instead of — browser pixels.",
+            detail: "Validated events are sent to Meta server-to-server, alongside — not instead of — browser pixels.",
           },
           {
             label: "Conversion Reporting",
             icon: "report",
-            detail:
-              "Conversions are attributed and reported in campaign performance.",
-          },
-        ],
-      },
-      {
-        title: "Qualified purchase workflow",
-        description:
-          "Shopify orders become qualified conversion signals — not every order is a real sale.",
-        stages: [
-          {
-            label: "Shopify Order",
-            icon: "event",
-            detail: "An order comes in through the merchant's Shopify store.",
-          },
-          {
-            label: "Order Webhook",
-            icon: "webhook",
-            detail: "The order webhook is received and verified at the platform boundary.",
-          },
-          {
-            label: "Shipping / Fulfillment Data",
-            icon: "source",
-            detail:
-              "Shipping and fulfillment information is joined to the order to see how it actually behaves.",
-          },
-          {
-            label: "Order Qualification Logic",
-            icon: "validate",
-            detail:
-              "Orders are evaluated to distinguish qualified purchases from potentially fake or RTO-prone ones.",
-          },
-          {
-            label: "Profit Calculation",
-            icon: "report",
-            detail:
-              "Costs, fees and margins are applied so the signal reflects actual business value.",
-          },
-          {
-            label: "Qualified Purchase Event",
-            icon: "event",
-            detail:
-              "Qualified purchases become higher-quality conversion signals for the ad platform.",
-          },
-          {
-            label: "Meta Conversion Signal",
-            icon: "api",
-            detail:
-              "The qualified event is sent to Meta, feeding better campaign optimization.",
+            detail: "Conversions are attributed and reported in campaign performance.",
           },
         ],
       },
@@ -575,101 +570,128 @@ export const featuredProjects: FeaturedProject[] = [
     journeys: [
       {
         title: "Advertiser journey",
-        description:
-          "From connecting an ad account to profit-aware performance insights.",
+        description: "From connecting a Meta account to profit-aware campaign optimization.",
         stages: [
           {
-            label: "Connects the ad account",
+            label: "Connects Meta account",
             icon: "user",
-            detail: "The business owner connects their Meta advertising account.",
+            detail: "OAuth 2.0 flow — KMS-encrypted token stored in PostgreSQL, never exposed to frontend.",
           },
           {
-            label: "Configures a campaign",
-            icon: "config",
-            detail: "Audience, budget, creative and objectives are set up in the dashboard.",
-          },
-          {
-            label: "Backend validation",
-            icon: "validate",
-            detail:
-              "Campaign details and budgets are validated and guarded before anything is submitted.",
-          },
-          {
-            label: "Submitted via Meta Marketing API",
+            label: "CAPI goes live",
             icon: "api",
-            detail: "The validated campaign is published through Meta's Marketing API.",
+            detail: "Test event code verified in QA mode → brand switched to live CAPI mode. EMQ score >= 7 confirmed before going live.",
           },
           {
-            label: "Performance data collected",
-            icon: "collect",
-            detail: "Campaign performance information accrues and is collected continuously.",
-          },
-          {
-            label: "Purchase information joined",
+            label: "Orders flow in",
             icon: "event",
-            detail:
-              "Shopify and shipping integrations provide qualified purchase information.",
+            detail: "Shopify webhooks arrive, COD confirmations detected, RTO risk scored, expected profit calculated.",
           },
           {
-            label: "Server-side conversion events",
-            icon: "api",
-            detail: "Eligible conversion events are sent through the Conversions API.",
+            label: "Qualified signals sent",
+            icon: "collect",
+            detail: "5 custom CAPI events sent to Meta with real profit values — better signals than standard purchase events.",
           },
           {
-            label: "Profit-aware dashboard",
+            label: "Campaign launched",
+            icon: "process",
+            detail: "6-step atomic launcher creates campaign PAUSED, verifies all steps, then activates — zero partial failures.",
+          },
+          {
+            label: "Performance monitored",
             icon: "dashboard",
-            detail:
-              "The dashboard shows advertising performance alongside profitability insights.",
+            detail: "Real ROAS, POAS, spend, and profit-aware insights surfaced in the dashboard.",
           },
         ],
       },
     ],
     narrative: {
-      title: "Why server-side conversion events matter",
+      title: "From a Dashboard to a Full Ads Engine",
       paragraphs: [
-        "Browser-based tracking has become an unreliable narrator: consent choices, ad blockers and tracking restrictions mean the browser may never report a conversion that genuinely happened. The Meta Conversions API approaches the same problem from the other side — the server observes the event itself and reports it directly to Meta.",
-        "Server-side collection improves tracking coverage because it does not depend on the browser's environment. It does not promise perfect measurement — no tracking stack is complete on its own — but it recovers conversion signals that browser-only setups lose, which feeds better optimization for every campaign that follows.",
+        "Ads Manager started as a campaign launch dashboard — one click instead of a manual sequence across Meta's ad platform. But standard purchase events tell Meta very little: they don't distinguish a prepaid order that will deliver from a COD order that will RTO, and they carry no real profit information.",
+        "The Meta Ads Engine was built to fix that. It's a completely separate NestJS microservice — its own EC2 instance, its own PostgreSQL database with monthly-partitioned tables, its own BullMQ queue system. The separation was deliberate: the main Profit First backend processes millions of commerce records; the ads engine has different throughput characteristics and needed isolated failure modes.",
+        "The five custom CAPI events — QualifiedPurchase, PrepaidPurchase, OrderDelivered, OrderRTO, OrderCancelled — tell Meta exactly what happened to each order. The expected profit formula (max(1, P_deliv × (1 − r) − L_rto × r)) ensures Meta's value optimization algorithm sees real business outcomes, not just transaction amounts. Events older than 6 days are automatically dead-marked before Meta rejects them.",
+        "The Transactional Outbox pattern means no event is ever lost: a CAPI event is written to the database atomically with the order state, then processed by BullMQ workers. If the server restarts mid-processing, the event stays pending until it's picked up again — not silently dropped.",
       ],
     },
     decisions: [
       {
-        title: "Background processing for campaign workflows",
-        detail:
-          "Campaign launches run through distributed background workers rather than a synchronous request, so a launch can't fail because a web request timed out.",
+        title: "Separate microservice, not a module",
+        detail: "The ads engine runs on its own EC2 instance with its own database and queue system — isolated failure modes, independent deployments, and no resource contention with the main Profit First backend.",
       },
       {
-        title: "Server-side conversion capture",
-        detail:
-          "Conversions are collected on the server and validated before forwarding, independent of browser-based tracking restrictions.",
+        title: "Transactional Outbox for CAPI events",
+        detail: "CAPI events are written to PostgreSQL atomically with order state before any network call to Meta — a server crash or queue failure never silently drops a conversion event.",
       },
       {
-        title: "One-click launch UX on top of API orchestration",
-        detail:
-          "The dashboard hides multi-step advertising workflows behind a single launch action for business users.",
+        title: "5 custom events over standard Purchase",
+        detail: "Standard Purchase doesn't distinguish COD confirmations from RTO-prone orders. Five custom events (QualifiedPurchase, PrepaidPurchase, OrderDelivered, OrderRTO, OrderCancelled) give Meta's algorithm real signal quality.",
+      },
+      {
+        title: "PAUSED-first campaign publishing",
+        detail: "Every campaign is created PAUSED with step-by-step verification and full rollback on failure — no partial live states, no orphaned ad entities on Meta.",
+      },
+      {
+        title: "KMS envelope encryption for tokens",
+        detail: "Meta and Shopify access tokens are KMS-encrypted before storage — never exposed in API responses via Prisma select projections.",
+      },
+      {
+        title: "Redis Token Bucket rate limiter",
+        detail: "A Redis-backed token bucket enforces Meta's CAPI rate limits with Grafana alerts at 75% capacity — the queue backs up gracefully instead of hitting 429s.",
       },
     ],
     stack: [
+      "NestJS",
       "Node.js",
       "TypeScript",
-      "React.js",
+      "PostgreSQL",
+      "Prisma",
+      "Redis",
+      "BullMQ",
+      "AWS EC2",
+      "AWS RDS",
+      "AWS SQS",
+      "AWS KMS",
+      "Docker",
       "Meta Ads API",
       "Meta Conversions API",
-      "Background Workers",
-      "Real-time dashboards",
+      "React.js",
     ],
     challenges: [
       {
-        challenge: "Browser-based conversion tracking under-reports real conversions.",
-        solution:
-          "Meta Conversions API integration captures conversion events server-side, improving tracking coverage without promising 100% accuracy.",
+        challenge: "Standard purchase events give Meta no signal about order quality or real profit.",
+        solution: "5 custom CAPI events with RTO risk scoring and expected profit calculation — Meta's algorithm gets real business outcomes, not just transaction amounts.",
       },
       {
-        challenge: "Campaign launches span multiple steps that shouldn't run in a web request.",
-        solution:
-          "Distributed background processing executes and monitors launch workflows reliably.",
+        challenge: "CAPI events must never be lost on server restart or queue failure.",
+        solution: "Transactional Outbox pattern — events written to PostgreSQL atomically with order state, picked up by BullMQ workers with exponential backoff and a dead-letter queue.",
+      },
+      {
+        challenge: "One brand's sale-day spike shouldn't block other brands' campaign events.",
+        solution: "6 isolated BullMQ queues with per-brand concurrency limits — each brand's workload is independently throttled.",
+      },
+      {
+        challenge: "Campaign launches are multi-step and must not leave partial live states on Meta.",
+        solution: "PAUSED-first publishing with step-by-step verification and full rollback — nothing goes live until every step is confirmed.",
       },
     ],
-    results: [],
+    results: [
+      {
+        value: "5",
+        label: "custom CAPI events in production",
+        note: "QualifiedPurchase, PrepaidPurchase, OrderDelivered, OrderRTO, OrderCancelled — all live and sending profit-aware signals to Meta.",
+      },
+      {
+        value: "6",
+        label: "isolated BullMQ queues",
+        note: "webhooks-ingest, events-decide, capi-send, audience-sync, meta-publish, insights-pull — per-brand concurrency limits, exponential backoff, dead-letter queue.",
+      },
+      {
+        value: "0",
+        label: "lost CAPI events on failure",
+        note: "Transactional Outbox pattern ensures every event is persisted before any network call — server restarts and queue failures never silently drop conversion events.",
+      },
+    ],
     relatedCapabilities: ["Backend Architecture", "Event-Driven Architecture", "AWS Infrastructure"],
   },
   {
@@ -1018,13 +1040,23 @@ export interface OtherProject {
 export const otherProjects: OtherProject[] = [
   {
     name: "Profit First Mobile App",
-    url: "#", // Play Store & App Store links coming soon
+    url: "#",
     description:
       "A React Native executive app for Profit First — giving business owners real-time access to net profit, revenue summaries, and business performance on Android and iOS. The same financial data from the SaaS platform, in your pocket.",
     category: "Mobile App",
     stack: ["React Native", "Node.js", "AWS", "TypeScript"],
     contribution:
       "Built the full mobile application from scratch — React Native frontend, Node.js backend APIs, and AWS infrastructure. Supports both Android and iOS.",
+  },
+  {
+    name: "Multi-Store Shopify Product & Collection Cloner",
+    url: "https://shopify-product-cloner-lake.vercel.app",
+    description:
+      "A full-stack internal tool that clones products and collections from any public Shopify store into OAuth-connected target stores — zero data loss, duplicate prevention, and checkpoint/resume on token expiry. Built to solve a real agency pain point: migrating 500–5,000 products with 50+ variants without manual CSV breakage.",
+    category: "Web App",
+    stack: ["Next.js", "Node.js", "TypeScript", "PostgreSQL", "Prisma", "Shopify GraphQL API", "OAuth 2.0"],
+    contribution:
+      "Personal project — designed and built end to end. Fetch-first snapshot pipeline, idempotent GraphQL uploads, exponential backoff on rate limits, DB-backed job queue with resume support, and HMAC-SHA256 OAuth verification.",
   },
 ];
 

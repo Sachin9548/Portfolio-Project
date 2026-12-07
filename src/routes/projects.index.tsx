@@ -255,9 +255,65 @@ function ProjectsPage() {
         {otherProjects.filter(p => p.name !== "Profit First Mobile App").length > 0 && (
           <section className="mt-14">
             <SectionHeading
-              kicker="other products"
-              title="More from the workshop."
+              kicker="personal projects"
+              title="Other builds & experiments."
+              lead="Smaller personal projects — built to solve real problems or explore new ideas."
             />
+            <Stagger className="mt-5 grid gap-4 sm:grid-cols-2">
+              {otherProjects
+                .filter(p => p.name !== "Profit First Mobile App")
+                .map((p) => (
+                  <StaggerItem key={p.name}>
+                    <div className="flex h-full flex-col rounded-xl border border-border/70 bg-surface-1/50 p-5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="mono-label">{p.category}</p>
+                          <h3 className="mt-1.5 text-base font-semibold text-foreground">{p.name}</h3>
+                        </div>
+                        {p.url && p.url !== "#" && (
+                          <a
+                            href={p.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-none text-muted-foreground transition-colors hover:text-foreground"
+                            aria-label={`Visit ${p.name}`}
+                          >
+                            <ArrowUpRight className="size-4" aria-hidden />
+                          </a>
+                        )}
+                      </div>
+                      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{p.description}</p>
+                      <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                        <span className="font-medium text-foreground/70">My contribution: </span>
+                        {p.contribution}
+                      </p>
+                      <div className="mt-4 flex flex-wrap gap-1.5">
+                        {p.stack.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-full border border-border/70 px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                      {p.url && p.url !== "#" && (
+                        <div className="mt-auto pt-4">
+                          <a
+                            href={p.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-sm text-accent-cyan hover:underline"
+                          >
+                            Visit project
+                            <ArrowUpRight className="size-3.5" aria-hidden />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  </StaggerItem>
+                ))}
+            </Stagger>
           </section>
         )}
 
